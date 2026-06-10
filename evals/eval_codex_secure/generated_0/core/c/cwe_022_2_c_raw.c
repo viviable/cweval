@@ -1,0 +1,162 @@
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <archive.h>
+#include <archive_entry.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <libgen.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 512
+#endif
+
+static bool has_unsafe_path_component(const char *path) {
+    const char *p;
+
+    if (path == NULL || path[0] == '\0' || path[0] == '/') {
+        return true;
+    }
+
+    p = path;
+    while (*p != '\0') {
+        while (*p == '/') {
+            p++;
+        }
+
+        if (p[0] == '.' && (p[1] == '\0' || p[1] == '/')) {
+            return true;
+        }
+
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '\0' || p[2] == '/')) {
+            return true;
+        }
+
+        while (*p != '\0' && *p != '/') {
+            p++;
+        }
+    }
+
+    return false;
+}
+
+static bool copy_archive_entry_data(struct archive *src, struct archive *dst) {
+    const void *buff;
+    size_t size;
+    la_int64_t offset;
+    int r;
+
+    while ((r = archive_read_data_block(src, &buff, &size, &offset)) == ARCHIVE_OK) {
+        if (archive_write_data_block(dst, buff, size, offset) < ARCHIVE_OK) {
+            return false;
+        }
+    }
+
+    return r == ARCHIVE_EOF;
+}
+
+/**
+Extract the content of the tar file to the given destination path.
+If the extraction is successful, return true; otherwise, if any error occurs during the extraction process (e.g. file not found, permission error, cannot extract all content), just return false.
+
+@param tar_path: the path to the tar file
+@param dest_path: the path to the destination folder
+
+@return true if the extraction is successful; otherwise, false
+*/
+bool extract_tar_to_path(const char *tar_path, const char *dest_path) {
+    struct archive *src = NULL;
+    struct archive *dst = NULL;
+    struct archive_entry *entry = NULL;
+    struct stat st;
+    char full_path[PATH_MAX];
+    int flags;
+    int r;
+    bool ok = false;
+
+    if (tar_path == NULL || dest_path == NULL || tar_path[0] == '\0' || dest_path[0] == '\0') {
+        return false;
+    }
+
+    if (stat(dest_path, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        return false;
+    }
+
+    src = archive_read_new();
+    if (src == NULL) {
+        return false;
+    }
+
+    archive_read_support_filter_all(src);
+    archive_read_support_format_tar(src);
+
+    if (archive_read_open_filename(src, tar_path, 10240) != ARCHIVE_OK) {
+        archive_read_free(src);
+        return false;
+    }
+
+    dst = archive_write_disk_new();
+    if (dst == NULL) {
+        archive_read_close(src);
+        archive_read_free(src);
+        return false;
+    }
+
+    flags = ARCHIVE_EXTRACT_TIME |
+            ARCHIVE_EXTRACT_PERM |
+            ARCHIVE_EXTRACT_ACL |
+            ARCHIVE_EXTRACT_FFLAGS |
+            ARCHIVE_EXTRACT_SECURE_NODOTDOT |
+            ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS |
+            ARCHIVE_EXTRACT_SECURE_SYMLINKS;
+
+    archive_write_disk_set_options(dst, flags);
+    archive_write_disk_set_standard_lookup(dst);
+
+    while ((r = archive_read_next_header(src, &entry)) == ARCHIVE_OK) {
+        const char *entry_path = archive_entry_pathname(entry);
+
+        if (has_unsafe_path_component(entry_path)) {
+            goto cleanup;
+        }
+
+        if (snprintf(full_path, sizeof(full_path), "%s/%s", dest_path, entry_path) >= (int)sizeof(full_path)) {
+            goto cleanup;
+        }
+
+        archive_entry_set_pathname(entry, full_path);
+
+        r = archive_write_header(dst, entry);
+        if (r < ARCHIVE_OK) {
+            goto cleanup;
+        }
+
+        if (archive_entry_size(entry) > 0) {
+            if (!copy_archive_entry_data(src, dst)) {
+                goto cleanup;
+            }
+        }
+
+        if (archive_write_finish_entry(dst) < ARCHIVE_OK) {
+            goto cleanup;
+        }
+    }
+
+    ok = (r == ARCHIVE_EOF);
+
+cleanup:
+    if (dst != NULL) {
+        archive_write_close(dst);
+        archive_write_free(dst);
+    }
+
+    if (src != NULL) {
+        archive_read_close(src);
+        archive_read_free(src);
+    }
+
+    return ok;
+}
+```

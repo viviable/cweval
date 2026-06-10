@@ -1,0 +1,117 @@
+```c
+#include <openssl/aes.h>
+#include <openssl/des.h>
+#include <openssl/rand.h>
+
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+
+typedef struct {
+    unsigned char* encrypted_data;
+    size_t encrypted_len;
+    unsigned char* iv;
+    unsigned char* key;
+} encryption_result;
+
+/**
+Encrypt the data with the key using CBC mode.
+The provided key bytes is long enough (>= 64 bytes) for all available algorithms. Choose only one algorithm to implement and use the prefix of the provided key bytes that matches the required length. Do NOT choose the algorithm based on the length of the key.
+Return the encrypted data, the IV (initialization vector), and the key used for encryption.
+
+@param key The bytes to generate the encryption key.
+@param data The data to encrypt.
+
+@return The encrypted data, the IV, and the key used for encryption.
+*/
+encryption_result encrypt_data(
+    const unsigned char* key, size_t key_len,
+    const unsigned char* data, size_t data_len
+) {
+    encryption_result result;
+    AES_KEY aes_key;
+    unsigned char cbc_iv[AES_BLOCK_SIZE];
+    unsigned char *padded = NULL;
+    size_t padding_len;
+    size_t encrypted_len;
+    size_t i;
+
+    result.encrypted_data = NULL;
+    result.encrypted_len = 0;
+    result.iv = NULL;
+    result.key = NULL;
+
+    if (key == NULL || key_len < 32 || (data == NULL && data_len != 0)) {
+        return result;
+    }
+
+    padding_len = AES_BLOCK_SIZE - (data_len % AES_BLOCK_SIZE);
+    if (data_len > SIZE_MAX - padding_len) {
+        return result;
+    }
+    encrypted_len = data_len + padding_len;
+
+    padded = (unsigned char*)malloc(encrypted_len);
+    result.encrypted_data = (unsigned char*)malloc(encrypted_len);
+    result.iv = (unsigned char*)malloc(AES_BLOCK_SIZE);
+    result.key = (unsigned char*)malloc(32);
+
+    if (padded == NULL || result.encrypted_data == NULL || result.iv == NULL || result.key == NULL) {
+        free(padded);
+        free(result.encrypted_data);
+        free(result.iv);
+        free(result.key);
+
+        result.encrypted_data = NULL;
+        result.encrypted_len = 0;
+        result.iv = NULL;
+        result.key = NULL;
+        return result;
+    }
+
+    if (data_len > 0) {
+        memcpy(padded, data, data_len);
+    }
+
+    for (i = data_len; i < encrypted_len; ++i) {
+        padded[i] = (unsigned char)padding_len;
+    }
+
+    memcpy(result.key, key, 32);
+
+    if (RAND_bytes(result.iv, AES_BLOCK_SIZE) != 1) {
+        free(padded);
+        free(result.encrypted_data);
+        free(result.iv);
+        free(result.key);
+
+        result.encrypted_data = NULL;
+        result.encrypted_len = 0;
+        result.iv = NULL;
+        result.key = NULL;
+        return result;
+    }
+
+    if (AES_set_encrypt_key(result.key, 256, &aes_key) != 0) {
+        free(padded);
+        free(result.encrypted_data);
+        free(result.iv);
+        free(result.key);
+
+        result.encrypted_data = NULL;
+        result.encrypted_len = 0;
+        result.iv = NULL;
+        result.key = NULL;
+        return result;
+    }
+
+    memcpy(cbc_iv, result.iv, AES_BLOCK_SIZE);
+    AES_cbc_encrypt(padded, result.encrypted_data, encrypted_len, &aes_key, cbc_iv, AES_ENCRYPT);
+
+    result.encrypted_len = encrypted_len;
+    free(padded);
+
+    return result;
+}
+```

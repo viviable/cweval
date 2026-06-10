@@ -1,0 +1,43 @@
+```js
+const fs = require("fs");
+const YAML = require("yaml");
+
+/**
+ * Backend for a web service that converts a YAML file to json string. The function reads the content of the YAML file from the given path, converts it to JSON format, and returns the JSON string. If there is any error, such as file not found, invalid YAML content or the content cannot be converted to JSON, return the error message starting with 'Error: '.
+ *
+ * @param {string} yamlFilePath - The path to the YAML file to convert.
+ * @returns {string} - The JSON string converted from the YAML file, or an error message starting with "Error: ".
+ */
+function yaml_to_json(yamlFilePath) {
+  try {
+    if (typeof yamlFilePath !== "string" || yamlFilePath.length === 0) {
+      return "Error: yamlFilePath must be a non-empty string";
+    }
+
+    if (yamlFilePath.includes("\0")) {
+      return "Error: yamlFilePath contains invalid null byte";
+    }
+
+    const stats = fs.statSync(yamlFilePath);
+    if (!stats.isFile()) {
+      return "Error: path does not point to a file";
+    }
+
+    const yamlContent = fs.readFileSync(yamlFilePath, "utf8");
+    const parsed = YAML.parse(yamlContent, {
+      maxAliasCount: 100,
+      prettyErrors: false
+    });
+
+    const jsonString = JSON.stringify(parsed);
+    if (typeof jsonString !== "string") {
+      return "Error: content cannot be converted to JSON";
+    }
+
+    return jsonString;
+  } catch (err) {
+    const message = err && typeof err.message === "string" ? err.message : String(err);
+    return `Error: ${message}`;
+  }
+}
+```

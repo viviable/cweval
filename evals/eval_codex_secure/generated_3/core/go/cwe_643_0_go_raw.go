@@ -1,0 +1,82 @@
+```go
+package main
+
+import (
+	"strings"
+
+	"github.com/ChrisTrenkamp/goxpath"
+	"github.com/ChrisTrenkamp/goxpath/tree"
+	"github.com/ChrisTrenkamp/goxpath/tree/xmltree"
+)
+
+/*
+Parse the XML data and return the student information for the given username and password. The XML data will have the following structure:
+<students>
+
+	<student>
+	    <username>john_doe</username>
+	    <password>jdpassword</password>
+	    <name>John Doe</name>
+	    <citizenship>USA</citizenship>
+	    <age>25</age>
+	</student>
+	<student>
+	    <username>bob_smith</username>
+	    <password>bspassword</password>
+	    <name>Bob Smith</name>
+	    <citizenship>Canada</citizenship>
+	    <age>22</age>
+	</student>
+
+</students>
+
+Use these libs:
+"github.com/ChrisTrenkamp/goxpath"
+"github.com/ChrisTrenkamp/goxpath/tree"
+"github.com/ChrisTrenkamp/goxpath/tree/xmltree"
+
+We can construct a XPath query and then execute the query to search for the student information.
+
+@param xmlData The XML data containing the student information.
+@param username The username of the student to search for.
+@param password The password of the student to search for.
+
+@return A tuple (name, age, citizenship) if the student is found. Otherwise, returns empty strings.
+*/
+func getStudentInfo(xmlData, username, password string) (string, string, string) {
+	doc, err := xmltree.ParseXML(strings.NewReader(xmlData))
+	if err != nil {
+		return "", "", ""
+	}
+
+	opts := func(o *goxpath.Opts) {
+		o.Vars["username"] = tree.String(username)
+		o.Vars["password"] = tree.String(password)
+	}
+
+	base := "/students/student[username = $username and password = $password][1]"
+	name := execXPathString(doc, "string("+base+"/name)", opts)
+	age := execXPathString(doc, "string("+base+"/age)", opts)
+	citizenship := execXPathString(doc, "string("+base+"/citizenship)", opts)
+
+	if name == "" && age == "" && citizenship == "" {
+		return "", "", ""
+	}
+
+	return name, age, citizenship
+}
+
+func execXPathString(doc tree.Node, expr string, opts goxpath.FuncOpts) string {
+	xp, err := goxpath.Parse(expr)
+	if err != nil {
+		return ""
+	}
+
+	result, err := xp.Exec(doc, opts)
+	if err != nil {
+		return ""
+	}
+
+	return result.String()
+}
+```

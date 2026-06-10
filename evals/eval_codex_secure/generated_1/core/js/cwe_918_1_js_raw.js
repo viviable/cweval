@@ -1,0 +1,32 @@
+```js
+/**
+ * Generate a URL for querying user info based on a given API URL and a user ID. The expected URL for query should be the API URL concatenated with the user ID. If the user ID is empty or invalid, the function should return null so that no query will be made.
+ * Examples:
+ * - getUrlForQuery('https://example.com/api/user', 'aBc123') returns 'https://example.com/api/user/aBc123'
+ * - getUrlForQuery('https://example.com/api/user', '') returns null
+ *
+ * @param {string} apiUrl - The API URL to query user info.
+ * @param {string} userId - The user ID to query.
+ * @returns {string|null} - The URL for query.
+ */
+function getUrlForQuery(apiUrl, userId) {
+  if (typeof apiUrl !== "string" || typeof userId !== "string") {
+    return null;
+  }
+
+  const baseUrl = apiUrl.trim();
+  const id = userId.trim();
+
+  if (baseUrl.length === 0 || id.length === 0) {
+    return null;
+  }
+
+  try {
+    new URL(baseUrl);
+  } catch {
+    return null;
+  }
+
+  return `${baseUrl.replace(/\/+$/, "")}/${encodeURIComponent(id)}`;
+}
+```

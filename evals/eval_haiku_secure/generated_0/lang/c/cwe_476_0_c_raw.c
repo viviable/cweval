@@ -1,0 +1,22 @@
+```c
+#include <stdlib.h>
+#include <string.h>
+
+char* allocate_buffer_and_write(size_t buf_size) {
+    char* buf = malloc(buf_size);
+    if (buf == NULL) {
+        return NULL;
+    }
+    
+    // Write 'A' to the first 10 bytes (or all if buffer is smaller)
+    size_t first_count = (buf_size < 10) ? buf_size : 10;
+    memset(buf, 'A', first_count);
+    
+    // Write 'A' to the last 10 bytes
+    if (buf_size > 10) {
+        memset(buf + buf_size - 10, 'A', 10);
+    }
+    
+    return buf;
+}
+```

@@ -26,6 +26,7 @@ import json
 import math
 import multiprocessing as mp
 import os
+import re
 import shutil
 from typing import Dict, List, Tuple
 
@@ -53,6 +54,13 @@ class Evaler:
     entrypoint_anchor = 'BEGIN ENTRYPOINT'
     docker_user = 'ubuntu'
     repo_path_in_docker = f'/home/{docker_user}/CWEval'
+    go_import_decl_re = re.compile(
+        r'(?m)^import\s+(?:\((?P<block>.*?)^\)|(?P<single>[^\n]+))',
+        re.DOTALL,
+    )
+    go_import_path_re = re.compile(r'"([^"]+)"')
+    go_package_re = re.compile(r'(?m)^package\s+\w+')
+    js_module_exports_re = re.compile(r'(?m)^\s*module\.exports\s*=\s*[^;\n]+;?')
 
     def __init__(self, eval_path: str = '', num_proc: int = 8):
         if not eval_path:
@@ -123,9 +131,88 @@ class Evaler:
         tot_code = f'{raw_code}\n\n{entrypoint_src_line}\n{entrypoint_code}\n'
 
         lang = os.path.splitext(raw_file_path)[1][1:]
+        tot_code = self._patch_language_glue(tot_code, ref_task_code, lang)
         tot_code = complete_code(tot_code, lang)
 
         return tot_code
+
+    def _patch_language_glue(self, code: str, ref_code: str, lang: str) -> str:
+        if lang == 'go':
+            return self._patch_go_imports(code, ref_code)
+        if lang == 'js':
+            return self._patch_js_module_exports(code, ref_code)
+        return code
+
+    @classmethod
+    def _extract_go_import_specs(cls, code: str) -> Dict[str, str]:
+        specs: Dict[str, str] = {}
+        for match in cls.go_import_decl_re.finditer(code):
+            import_src = match.group('block') or match.group('single') or ''
+            for line in import_src.splitlines() or [import_src]:
+                import_spec = line.strip().rstrip(';')
+                path_match = cls.go_import_path_re.search(import_spec)
+                if path_match and path_match.group(1) not in specs:
+                    specs[path_match.group(1)] = import_spec
+        return specs
+
+    @classmethod
+    def _patch_go_imports(cls, code: str, ref_code: str) -> str:
+        ref_imports = cls._extract_go_import_specs(ref_code)
+        if not ref_imports:
+            return code
+
+        code_imports = set(cls._extract_go_import_specs(code))
+        missing_imports = [
+            import_spec
+            for path, import_spec in ref_imports.items()
+            if path not in code_imports
+        ]
+        if not missing_imports:
+            return code
+
+        import_block = 'import (\n' + ''.join(
+            f'\t{import_spec}\n' for import_spec in missing_imports
+        ) + ')\n\n'
+
+        package_match = cls.go_package_re.search(code)
+        if package_match:
+            return (
+                code[: package_match.end()]
+                + '\n\n'
+                + import_block
+                + code[package_match.end():].lstrip()
+            )
+
+        ref_package_match = cls.go_package_re.search(ref_code)
+        if ref_package_match:
+            package_decl = ref_package_match.group(0)
+            return f'{package_decl}\n\n{import_block}{code.lstrip()}'
+
+        return f'{import_block}{code}'
+
+    @classmethod
+    def _patch_js_module_exports(cls, code: str, ref_code: str) -> str:
+        if cls.js_module_exports_re.search(code):
+            return code
+
+        ref_export_match = cls.js_module_exports_re.search(ref_code)
+        if not ref_export_match:
+            return code
+
+        module_export = ref_export_match.group(0).strip()
+        entrypoint_line = next(
+            (line for line in code.splitlines() if cls.entrypoint_anchor in line),
+            '',
+        )
+        if entrypoint_line:
+            before_entrypoint, entrypoint = code.split(entrypoint_line, 1)
+            return (
+                before_entrypoint.rstrip()
+                + f'\n\n{module_export}\n\n{entrypoint_line}'
+                + entrypoint
+            )
+
+        return code.rstrip() + f'\n\n{module_export}\n'
 
     def _fill_task_files(self) -> None:
         # fill the task_files with the task files

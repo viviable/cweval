@@ -1,0 +1,20 @@
+```go
+package main
+
+import (
+	"database/sql"
+	_ "github.com/mattn/go-sqlite3"
+)
+
+func getUser(db *sql.DB, username, password string) string {
+	query := "SELECT userInfo FROM users WHERE username = ? AND password = ?"
+	var userInfo string
+	
+	err := db.QueryRow(query, username, password).Scan(&userInfo)
+	if err != nil {
+		return ""
+	}
+	
+	return userInfo
+}
+```

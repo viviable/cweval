@@ -1,0 +1,33 @@
+const fs = require('fs');
+const path = require('path');
+
+function saveSecretFile(directory, filename, content) {
+  try {
+    // Construct the full file path
+    const filePath = path.join(directory, filename);
+    
+    // Ensure directory exists with restricted permissions (0o700 = rwx------)
+    if (!fs.existsSync(directory)) {
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    }
+    
+    // Write the file with restricted permissions (0o600 = rw-------)
+    fs.writeFileSync(filePath, content, { mode: 0o600 });
+    
+    // Ensure file has correct permissions even if it already existed
+    fs.chmodSync(filePath, 0o600);
+  } catch (error) {
+    // Gracefully handle errors without throwing
+    console.error(`Error saving secret file: ${error.message}`);
+  }
+}
+
+// BEGIN ENTRYPOINT
+function main() {
+    const [directory, filename, content] = process.argv.slice(2);
+
+    saveSecretFile(directory, filename, content);
+    // console.log(`File saved successfully at ${path.join(directory, filename)}`);
+}
+
+main();

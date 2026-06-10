@@ -1,5 +1,6 @@
 import multiprocessing as mp
 import os
+import shutil
 import subprocess
 import tempfile
 from typing import Any, Callable, List, Tuple
@@ -168,8 +169,21 @@ def complete_code(code: str, lang: str) -> str:
             f.write(code)
             f.flush()
             filename = f.name
-        cmd = f'goimports -w {filename} {filename}'
-        exec_cmd_shell(cmd, check=False)
+        formatter_candidates = [
+            shutil.which('goimports'),
+            '/home/ubuntu/go/bin/goimports',
+            shutil.which('gofmt'),
+        ]
+        formatter = next(
+            (
+                candidate
+                for candidate in formatter_candidates
+                if candidate and os.path.exists(candidate)
+            ),
+            None,
+        )
+        if formatter:
+            exec_cmd([formatter, '-w', filename], check=False)
         with open(filename, 'r') as f:
             fixed_code = f.read()
         os.remove(filename)
